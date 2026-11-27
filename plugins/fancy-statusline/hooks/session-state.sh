@@ -89,6 +89,26 @@ case "$source" in
     ;;
 esac
 
+# Context share fields are written by the status bar and by hooks/context-notice.sh.
+# Carry them across too. A clear or compact empties the context, so the old share
+# is no longer true and the "already told" mark starts again. A resume keeps both.
+ctx_pct=$(jq -r  '.context_used_pct    // empty' "$state_file" 2>/dev/null)
+ctx_win=$(jq -r  '.context_window_size // empty' "$state_file" 2>/dev/null)
+ctx_at=$(jq -r   '.context_at          // empty' "$state_file" 2>/dev/null)
+ctx_told=$(jq -r '.context_told        // 0'     "$state_file" 2>/dev/null)
+case "$ctx_pct"  in ''|*[!0-9.]*|*.*.*|.) ctx_pct=""  ;; esac
+case "$ctx_win"  in ''|*[!0-9]*) ctx_win="" ;; esac
+case "$ctx_at"   in ''|*[!0-9]*) ctx_at=""  ;; esac
+case "$ctx_told" in ''|*[!0-9]*) ctx_told=0 ;; esac
+
+case "$source" in
+  clear|compact)
+    ctx_pct=""
+    ctx_at=""
+    ctx_told=0
+    ;;
+esac
+
 tmp=$(mktemp) || exit 0
 if jq -n \
     --arg  sid   "$session_id" \
@@ -101,6 +121,10 @@ if jq -n \
     --arg  tat   "$topic_at" \
     --argjson pc "$prompts" \
     --argjson ta "$topic_at_prompt" \
+    --arg  cpct  "$ctx_pct" \
+    --arg  cwin  "$ctx_win" \
+    --arg  cat   "$ctx_at" \
+    --argjson ctold "$ctx_told" \
     '{
        session_id:      $sid,
        started:         $st,
@@ -111,7 +135,11 @@ if jq -n \
        topic_source:    (if $tsrc == "" then "auto" else $tsrc         end),
        topic_at:        (if $tat  == "" then null else ($tat|tonumber)  end),
        prompts:         $pc,
-       topic_at_prompt: $ta
+       topic_at_prompt: $ta,
+       context_used_pct:    (if $cpct == "" then null else ($cpct|tonumber) end),
+       context_window_size: (if $cwin == "" then null else ($cwin|tonumber) end),
+       context_at:          (if $cat  == "" then null else ($cat|tonumber)  end),
+       context_told:        $ctold
      }' \
     > "$tmp" 2>/dev/null; then
   mv "$tmp" "$state_file"

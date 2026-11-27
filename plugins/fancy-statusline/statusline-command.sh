@@ -120,6 +120,30 @@ ctx_total=$(echo "$input"   | jq -r '.context_window.context_window_size     // 
 ctx_used_pct=$(echo "$input" | jq -r '.context_window.used_percentage        // empty')
 ctx_rem_pct=$(echo "$input"  | jq -r '.context_window.remaining_percentage   // empty')
 
+# Record the context share in the session file, so the prompt hook
+# (hooks/context-notice.sh) and other scripts can read it. Written only when the
+# share changed. topic_state_merge writes through a temp file plus rename, under
+# a lock, and touches only these fields. Off with FANCY_STATUSLINE_CONTEXT_NOTICE=off.
+if [ "${FANCY_STATUSLINE_CONTEXT_NOTICE:-}" != "off" ] \
+   && command -v topic_state_merge >/dev/null 2>&1; then
+  case "$ctx_used_pct" in
+    ''|*[!0-9.]*|*.*.*|.) : ;;
+    *)
+      case "$ctx_total" in ''|*[!0-9]*) _ctx_win=null ;; *) _ctx_win="$ctx_total" ;; esac
+      if _ctx_file=$(topic_state_path "$session_id" 2>/dev/null); then
+        _ctx_old=$(topic_state_read "$_ctx_file" context_used_pct "")
+        _ctx_oldwin=$(topic_state_read "$_ctx_file" context_window_size "null")
+        if [ "$_ctx_old" != "$ctx_used_pct" ] || [ "$_ctx_oldwin" != "$_ctx_win" ]; then
+          topic_state_merge "$_ctx_file" "$(jq -nc \
+            --argjson p "$ctx_used_pct" --argjson w "$_ctx_win" --argjson t "$(date +%s)" \
+            '{context_used_pct:$p, context_window_size:$w, context_at:$t}' 2>/dev/null)" \
+            >/dev/null 2>&1
+        fi
+      fi
+      ;;
+  esac
+fi
+
 # Skills — count .md / .yaml / .yml files under .agents/skills/
 skills_count=0
 skills_ctx_pct=""
