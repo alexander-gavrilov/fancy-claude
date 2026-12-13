@@ -103,6 +103,50 @@ Resuming a session keeps it.
 | `FANCY_STATUSLINE_TOPIC_WIDTH` | `60` | maximum rendered length |
 | `FANCY_STATUSLINE_TOPIC_MODEL` | `claude-haiku-4-5-20251001` | model used for the summary |
 
+## Context notice
+
+A long session gets slow, costs more and answers worse. The plugin tells the
+session itself, once, when its context share passes a soft threshold, so it can
+pick a good stopping point and offer you a new session. At a harder threshold it
+tells the session again, more firmly.
+
+The line is added to your prompt as extra context (`additionalContext` of the
+`UserPromptSubmit` hook). It is never shown as a separate message. Each threshold
+is told once per session; the mark is kept in the session file. `/clear` and
+`/compact` reset the mark, because the context is empty again. Resuming keeps it.
+
+The notice works only in normal interactive sessions with the status bar
+installed, because the numbers come from the status bar. With no recorded share
+(`claude -p`, subagents, status bar off) the hook stays silent.
+
+The share can be one answer old: the status bar refreshes after an answer, and
+the hook reads the file before the next prompt.
+
+| variable | default | effect |
+|----------|---------|--------|
+| `FANCY_STATUSLINE_CONTEXT_NOTICE` | unset | `off` turns off both the notice and the recording of the share |
+| `FANCY_STATUSLINE_CONTEXT_SOFT` | `20` | percent of the context window for the first notice |
+| `FANCY_STATUSLINE_CONTEXT_HARD` | `50` | percent of the context window for the second notice |
+
+A threshold that is not a whole number, or a soft value not below the hard
+value, is replaced by the default.
+
+### Reading the share from other scripts
+
+The status bar writes these fields into
+`~/.claude/fancy-statusline/sessions/<session_id>.json`, only when the share
+changes. Other scripts can rely on the names:
+
+| field | meaning |
+|-------|---------|
+| `context_used_pct` | share of the context window in use, as given by Claude Code (a number, may have decimals) |
+| `context_window_size` | size of the context window in tokens |
+| `context_at` | Unix time of the last write |
+| `context_told` | `0` nothing told, `1` soft notice told, `2` hard notice told |
+
+After `/clear` or `/compact` the share and `context_at` are `null` until the next
+status bar refresh.
+
 ## Requirements
 
 - `bash` (≥ 4)
@@ -134,6 +178,8 @@ Code session that fires the same hook, the worker exports
 per-session lock is the second line of defence. Topic text is stripped of ANSI
 and control characters — in both real and backslash-escaped form — before it is
 stored or printed.
+
+A third `UserPromptSubmit` hook, `context-notice.sh`, reads `context_used_pct` and `context_told` from the session state file and, when a threshold is crossed that was not yet told, marks it and prints the line as `additionalContext`. The status bar script writes the share through a temp file and `mv`, under the same directory lock the topic writes use, and only the fields it owns. `session-state.sh` carries the fields across `SessionStart`.
 
 The name chip needs no hook. On every render the status bar reads the session
 registry Claude Code maintains at `~/.claude/sessions/<pid>.json` and picks the
